@@ -1,7 +1,7 @@
 import { handle } from 'hono/vercel';
 
-import app from '../src/app';
-import { validateEnv } from '../src/config/env';
+import app from './app';
+import { validateEnv } from './config/env';
 
 // Validate required environment variables once on cold start
 validateEnv();
