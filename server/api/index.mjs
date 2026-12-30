@@ -917,11 +917,10 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 
 // src/services/firebase.ts
-import { cert, getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
 var app;
-function getFirebaseApp() {
+async function getFirebaseApp() {
   if (app) return app;
+  const { cert, getApps, initializeApp } = await import("firebase-admin/app");
   const existing = getApps()[0];
   if (existing) {
     app = existing;
@@ -952,9 +951,10 @@ var TOKEN_ERROR_CODES = {
   "auth/user-not-found": { code: "USER_NOT_FOUND", message: "Account no longer exists" }
 };
 async function verifyIdToken(idToken) {
-  const firebaseApp = getFirebaseApp();
+  const firebaseApp = await getFirebaseApp();
+  const { getAuth: getAuth2 } = await import("firebase-admin/auth");
   try {
-    return await getAuth(firebaseApp).verifyIdToken(idToken, true);
+    return await getAuth2(firebaseApp).verifyIdToken(idToken, true);
   } catch (error) {
     const mapped = TOKEN_ERROR_CODES[error?.code];
     if (mapped) {
@@ -968,7 +968,9 @@ async function verifyIdToken(idToken) {
 }
 async function getFirebaseUidByEmail(email) {
   try {
-    const record = await getAuth(getFirebaseApp()).getUserByEmail(email);
+    const firebaseApp = await getFirebaseApp();
+    const { getAuth: getAuth2 } = await import("firebase-admin/auth");
+    const record = await getAuth2(firebaseApp).getUserByEmail(email);
     return record.uid;
   } catch (error) {
     if (error?.code === "auth/user-not-found") return null;
@@ -1226,7 +1228,7 @@ var createMockAdmin = (identifier, festId) => ({
   isDeleted: false,
   allowedToModifyContent: true
 });
-function getAuth2(c) {
+function getAuth(c) {
   const auth = c.get(AUTH_KEY);
   if (!auth) throw createError.unauthorized("Authentication required", { code: "AUTH_REQUIRED" });
   return auth;
@@ -1260,12 +1262,12 @@ async function authenticate(c, next) {
   await next();
 }
 async function requireSuperAdmin2(c, next) {
-  requireSuperAdmin(getAuth2(c));
+  requireSuperAdmin(getAuth(c));
   await next();
 }
 function requireFestAdmin2(param = "festId") {
   return async (c, next) => {
-    requireFestAdmin(getAuth2(c), getParam(c, param));
+    requireFestAdmin(getAuth(c), getParam(c, param));
     await next();
   };
 }
@@ -1488,7 +1490,7 @@ function toAdminContext(admin) {
 }
 var adminController = {
   getMe: async (c) => {
-    const admin = requireAdmin(getAuth2(c));
+    const admin = requireAdmin(getAuth(c));
     return sendSuccess(c, { admin: toAdminContext(admin) });
   },
   list: async (c) => {
@@ -1509,7 +1511,7 @@ var adminController = {
   update: async (c) => {
     const id = getParam(c, "id");
     const patch = updateAdminSchema.parse(await c.req.json());
-    const self = requireAdmin(getAuth2(c));
+    const self = requireAdmin(getAuth(c));
     if (self.id === id && (patch.isSuperAdmin === false || patch.festID !== void 0)) {
       throw createError.badRequest("You cannot reduce your own super admin access");
     }
@@ -1518,7 +1520,7 @@ var adminController = {
   },
   remove: async (c) => {
     const id = getParam(c, "id");
-    const self = requireAdmin(getAuth2(c));
+    const self = requireAdmin(getAuth(c));
     if (self.id === id) throw createError.badRequest("You cannot remove your own admin access");
     await adminService.remove(id);
     return sendNoContent(c);
@@ -2846,7 +2848,7 @@ var authController = {
    * record on first sign-in and reports profile completion and admin context.
    */
   createSession: async (c) => {
-    const auth = getAuth2(c);
+    const auth = getAuth(c);
     const { user, created } = await userService.provisionFromToken(auth.firebase);
     const data = {
       user: toUserProfile(user),
@@ -3519,17 +3521,17 @@ async function updateProfile(c, userId) {
 }
 var userController = {
   getMe: async (c) => {
-    const auth = getAuth2(c);
+    const auth = getAuth(c);
     const user = requireParticipant(auth);
     return sendSuccess(c, { user: toUserProfile(user), admin: toAdminContext(auth.admin) });
   },
   updateMe: async (c) => {
-    const user = requireParticipant(getAuth2(c));
+    const user = requireParticipant(getAuth(c));
     return updateProfile(c, user.id);
   },
   getById: async (c) => {
     const id = getParam(c, "id");
-    requireSelfOrSuperAdmin(getAuth2(c), id);
+    requireSelfOrSuperAdmin(getAuth(c), id);
     const user = await userService.findById(id);
     if (!user) throw createError.notFound("User not found");
     return sendSuccess(c, { user: toUserProfile(user) });
@@ -3537,7 +3539,7 @@ var userController = {
   /** Users can only update their own record; any other id is rejected before touching the DB. */
   updateById: async (c) => {
     const id = getParam(c, "id");
-    requireSelf(getAuth2(c), id);
+    requireSelf(getAuth(c), id);
     return updateProfile(c, id);
   }
 };

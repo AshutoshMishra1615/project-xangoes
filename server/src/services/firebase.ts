@@ -1,13 +1,15 @@
-import { cert, getApps, initializeApp, type App } from 'firebase-admin/app';
-import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import type { App } from 'firebase-admin/app';
+import type { DecodedIdToken } from 'firebase-admin/auth';
 
 import { env } from '@/config/env';
 import { createError } from '@/middlewares/asyncHandler';
 
 let app: App | undefined;
 
-function getFirebaseApp(): App {
+async function getFirebaseApp(): Promise<App> {
     if (app) return app;
+
+    const { cert, getApps, initializeApp } = await import('firebase-admin/app');
 
     const existing = getApps()[0];
     if (existing) {
@@ -48,7 +50,8 @@ const TOKEN_ERROR_CODES: Record<string, { code: string; message: string }> = {
  * Throws 401 for any invalid / expired / revoked / disabled identity.
  */
 export async function verifyIdToken(idToken: string): Promise<DecodedIdToken> {
-    const firebaseApp = getFirebaseApp();
+    const firebaseApp = await getFirebaseApp();
+    const { getAuth } = await import('firebase-admin/auth');
     try {
         return await getAuth(firebaseApp).verifyIdToken(idToken, true);
     } catch (error: any) {
@@ -67,7 +70,9 @@ export async function verifyIdToken(idToken: string): Promise<DecodedIdToken> {
 /** Resolves a Firebase uid from an email address, or null if no such account exists. */
 export async function getFirebaseUidByEmail(email: string): Promise<string | null> {
     try {
-        const record = await getAuth(getFirebaseApp()).getUserByEmail(email);
+        const firebaseApp = await getFirebaseApp();
+        const { getAuth } = await import('firebase-admin/auth');
+        const record = await getAuth(firebaseApp).getUserByEmail(email);
         return record.uid;
     } catch (error: any) {
         if (error?.code === 'auth/user-not-found') return null;
